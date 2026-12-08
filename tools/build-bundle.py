@@ -17,6 +17,7 @@ import sys
 import tempfile
 import uuid
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 REQUIRED_HEADERS = {"Name", "Keyword", "Snippet", "Category"}
@@ -142,10 +143,15 @@ def main():
 
     with open(csv_path, "r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f, strict=True)
-        if not reader.fieldnames or not REQUIRED_HEADERS.issubset(set(reader.fieldnames)):
-            lint_errors.append(f"CSV header missing required columns: {REQUIRED_HEADERS - set(reader.fieldnames or [])}")
+        fieldnames = reader.fieldnames or []
+        missing_headers = REQUIRED_HEADERS - set(fieldnames)
+        duplicate_headers = sorted(name for name, count in Counter(fieldnames).items() if count > 1)
+        if missing_headers:
+            lint_errors.append(f"CSV header missing required columns: {missing_headers}")
+        if duplicate_headers:
+            lint_errors.append(f"CSV header contains duplicate columns: {duplicate_headers}")
         idx = 2
-        while True:
+        while not lint_errors:
             try:
                 row = next(reader)
             except StopIteration:

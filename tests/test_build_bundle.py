@@ -98,6 +98,38 @@ class TestBuildBundle(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 load_existing_uids(bundle_path)
 
+    def test_malformed_existing_bundle_is_not_replaced(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "source.csv"
+            bundle_path = Path(tmpdir) / "existing.alfredsnippets"
+            csv_path.write_text(
+                "Name,Keyword,Snippet,Category\nValid,;fmvalid,Valid (),General\n",
+                encoding="utf-8",
+            )
+            with zipfile.ZipFile(bundle_path, "w") as zf:
+                zf.writestr("Broken.json", "NOT VALID JSON {")
+                payload = build_snippet_json("Valid", ";fmvalid", "Valid ()", "VALID-UID")
+                zf.writestr("Valid [VALID-UID].json", payload)
+            before = bundle_path.read_bytes()
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "tools" / "build-bundle.py"),
+                    "--csv",
+                    str(csv_path),
+                    "--bundle",
+                    str(bundle_path),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(REPO_ROOT),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Error loading bundle", result.stderr)
+            self.assertEqual(bundle_path.read_bytes(), before)
+
     def test_lint_row_unquoted_comma_surplus_fields(self):
         seen = set()
         # DictReader puts surplus fields under None key when there are unquoted commas
@@ -196,6 +228,52 @@ class TestBuildBundle(unittest.TestCase):
             result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("missing required columns", result.stderr)
+
+    def test_csv_duplicate_header_fails_without_overwriting_bundle(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_csv = Path(tmpdir) / "duplicate_header.csv"
+            bundle_path = Path(tmpdir) / "existing.alfredsnippets"
+            bad_csv.write_text(
+                'Name,Keyword,Snippet,Category,Snippet\nAbs,;fmabs,"first",Numeric,"second"\n',
+                encoding="utf-8",
+            )
+            bundle_path.write_bytes(b"existing bundle must remain untouched")
+            before = bundle_path.read_bytes()
+            cmd = [
+                sys.executable,
+                str(REPO_ROOT / "tools" / "build-bundle.py"),
+                "--csv",
+                str(bad_csv),
+                "--bundle",
+                str(bundle_path),
+            ]
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate columns", result.stderr)
+            self.assertEqual(bundle_path.read_bytes(), before)
+
+    def test_builder_rejects_unquoted_comma_surplus_fields(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_csv = Path(tmpdir) / "surplus_fields.csv"
+            bundle_path = Path(tmpdir) / "new.alfredsnippets"
+            bad_csv.write_text(
+                "Name,Keyword,Snippet,Category\nAbs,;fmabs,Abs ( a, b ),Numeric\n",
+                encoding="utf-8",
+            )
+            cmd = [
+                sys.executable,
+                str(REPO_ROOT / "tools" / "build-bundle.py"),
+                "--csv",
+                str(bad_csv),
+                "--bundle",
+                str(bundle_path),
+            ]
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Surplus fields detected", result.stderr)
+            self.assertFalse(bundle_path.exists())
 
     def test_csv_empty_file_fails(self):
         import subprocess
