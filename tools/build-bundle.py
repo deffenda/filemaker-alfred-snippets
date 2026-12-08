@@ -212,14 +212,14 @@ def main():
                 discrepancies.append(f"Extra in bundle ({len(extra_in_bundle)} items): {list(extra_in_bundle)[:5]}")
 
             for fname in expected_files.intersection(existing_files):
-                bundle_data = zf.read(fname).decode("utf-8")
-                expected_data = expected_entries[fname][4]
                 try:
+                    bundle_data = zf.read(fname).decode("utf-8")
+                    expected_data = expected_entries[fname][4]
                     b_obj = json.loads(bundle_data)["alfredsnippet"]
                     e_obj = json.loads(expected_data)["alfredsnippet"]
                     if b_obj != e_obj:
                         discrepancies.append(f"Content mismatch in {fname}: bundle has {b_obj}, expected {e_obj}")
-                except Exception as e:
+                except (KeyError, OSError, RuntimeError, TypeError, UnicodeDecodeError, zipfile.BadZipFile, json.JSONDecodeError) as e:
                     discrepancies.append(f"Failed to parse {fname}: {e}")
 
         if discrepancies:

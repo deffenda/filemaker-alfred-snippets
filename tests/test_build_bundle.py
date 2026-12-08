@@ -5,10 +5,7 @@ tests/test_build_bundle.py
 Unit tests for tools/build-bundle.py script and Alfred snippets parity checks.
 """
 
-import csv
-import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -165,11 +162,12 @@ class TestBuildBundle(unittest.TestCase):
             )
             result = subprocess.run(
                 [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(csv_path), "--bundle", str(bundle_path)],
+                check=False,
                 capture_output=True, text=True, cwd=str(REPO_ROOT),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with zipfile.ZipFile(bundle_path, "r") as zf:
-                name = zf.namelist()[0]
+                name = next(iter(zf.namelist()))
                 snippet = json.loads(zf.read(name).decode("utf-8"))["alfredsnippet"]["snippet"]
             self.assertEqual(snippet, "Abs ( a, b )")
 
@@ -183,21 +181,21 @@ class TestBuildBundle(unittest.TestCase):
             csv_path.write_text(source, encoding="utf-8")
             command = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(csv_path)]
 
-            first = subprocess.run(command + ["--bundle", str(first_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
-            second = subprocess.run(command + ["--bundle", str(second_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            first = subprocess.run(command + ["--bundle", str(first_bundle)], check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            second = subprocess.run(command + ["--bundle", str(second_bundle)], check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(first_bundle.read_bytes(), second_bundle.read_bytes())
 
             def snippet_from(bundle_path):
                 with zipfile.ZipFile(bundle_path, "r") as zf:
-                    data = json.loads(zf.read(zf.namelist()[0]).decode("utf-8"))["alfredsnippet"]
+                    data = json.loads(zf.read(next(iter(zf.namelist()))).decode("utf-8"))["alfredsnippet"]
                     return data["snippet"], data["uid"]
 
             original_snippet, original_uid = snippet_from(first_bundle)
             self.assertEqual(original_snippet, "Abs ( number )")
             csv_path.write_text(source.replace("Abs ( number )", "Abs ( number ; precision )"), encoding="utf-8")
-            rebuild = subprocess.run(command + ["--bundle", str(first_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            rebuild = subprocess.run(command + ["--bundle", str(first_bundle)], check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertEqual(rebuild.returncode, 0, rebuild.stderr)
             updated_snippet, updated_uid = snippet_from(first_bundle)
             self.assertEqual(updated_snippet, "Abs ( number ; precision )")
@@ -205,7 +203,7 @@ class TestBuildBundle(unittest.TestCase):
 
             before_check = first_bundle.read_bytes()
             csv_path.write_text(source.replace("Abs ( number )", "Abs ( changed after build )"), encoding="utf-8")
-            check = subprocess.run(command + ["--bundle", str(first_bundle), "--check"], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            check = subprocess.run(command + ["--bundle", str(first_bundle), "--check"], check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertNotEqual(check.returncode, 0)
             self.assertEqual(first_bundle.read_bytes(), before_check)
 
@@ -215,7 +213,7 @@ class TestBuildBundle(unittest.TestCase):
             bad_csv = Path(tmpdir) / "bad.csv"
             bad_csv.write_text('Name,Keyword,Snippet,Category\nAbs,;fmabs,"Abs ( number )"oops,Numeric\n', encoding="utf-8")
             cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(bad_csv)]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("CSV format error", result.stderr)
 
@@ -225,7 +223,7 @@ class TestBuildBundle(unittest.TestCase):
             bad_csv = Path(tmpdir) / "missing_header.csv"
             bad_csv.write_text("Name,Keyword\nAbs,;fmabs\n", encoding="utf-8")
             cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(bad_csv)]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("missing required columns", result.stderr)
 
@@ -281,7 +279,7 @@ class TestBuildBundle(unittest.TestCase):
             bad_csv = Path(tmpdir) / "empty.csv"
             bad_csv.write_text("Name,Keyword,Snippet,Category\n", encoding="utf-8")
             cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(bad_csv)]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("no snippet rows", result.stderr)
 
@@ -291,14 +289,14 @@ class TestBuildBundle(unittest.TestCase):
             test_csv = Path(tmpdir) / "multiline.csv"
             test_bundle = Path(tmpdir) / "out.alfredsnippets"
             snippet_content = "Line1\nLine2\r\nLine3"
-            test_csv.write_bytes(f'Name,Keyword,Snippet,Category\nTest,;fmtest,"{snippet_content}",General\n'.encode("utf-8"))
+            test_csv.write_bytes(f'Name,Keyword,Snippet,Category\nTest,;fmtest,"{snippet_content}",General\n'.encode())
             cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(test_csv), "--bundle", str(test_bundle)]
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+            result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
             self.assertEqual(result.returncode, 0, result.stderr)
 
             # Check inside zip that newline content was preserved
             with zipfile.ZipFile(test_bundle, "r") as zf:
-                fname = [n for n in zf.namelist() if n.startswith("Test")][0]
+                fname = next(n for n in zf.namelist() if n.startswith("Test"))
                 data = json.loads(zf.read(fname).decode("utf-8"))
                 self.assertEqual(data["alfredsnippet"]["snippet"], snippet_content)
 
@@ -306,7 +304,7 @@ class TestBuildBundle(unittest.TestCase):
         """Verify the actual repository CSV and bundle pass parity check."""
         cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--check"]
         import subprocess
-        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
         self.assertEqual(result.returncode, 0, f"Parity check failed:\n{result.stderr}")
         self.assertIn("Parity check passed", result.stdout)
 
