@@ -14,11 +14,13 @@ import csv
 import json
 import os
 import sys
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
 
 REQUIRED_HEADERS = {"Name", "Keyword", "Snippet", "Category"}
+UID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/SureForgeTech/sureforge-fm-snippets")
 
 
 def lint_row(idx: int, row: dict, seen_keywords: set) -> list[str]:
@@ -177,7 +179,9 @@ def main():
         name = row["Name"].strip()
         kw = row["Keyword"].strip()
         snippet = row["Snippet"]
-        uid = existing_uids.get(kw, str(uuid.uuid4()).upper())
+        uid = existing_uids.get(kw)
+        if uid is None:
+            uid = str(uuid.uuid5(UID_NAMESPACE, kw)).upper()
         fname = get_snippet_filename(name, uid)
         json_content = build_snippet_json(name, kw, snippet, uid)
         expected_entries[fname] = (kw, uid, name, snippet, json_content)
@@ -223,15 +227,22 @@ def main():
 
     # 4. Write bundle atomically via temporary file
     # Write deterministically sorted by filename
-    tmp_bundle = bundle_path.with_suffix(".tmp")
-    with zipfile.ZipFile(tmp_bundle, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for fname in sorted(expected_entries.keys()):
-            content = expected_entries[fname][4]
-            # Use fixed timestamp for reproducible builds
-            zinfo = zipfile.ZipInfo(fname, date_time=(2026, 1, 1, 0, 0, 0))
-            zinfo.compress_type = zipfile.ZIP_DEFLATED
-            zf.writestr(zinfo, content.encode("utf-8"))
-    tmp_bundle.replace(bundle_path)
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{bundle_path.name}.", suffix=".tmp", dir=bundle_path.parent, delete=False
+    ) as temp_file:
+        tmp_bundle = Path(temp_file.name)
+    try:
+        with zipfile.ZipFile(tmp_bundle, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for fname in sorted(expected_entries.keys()):
+                content = expected_entries[fname][4]
+                # Use fixed timestamp for reproducible builds
+                zinfo = zipfile.ZipInfo(fname, date_time=(2026, 1, 1, 0, 0, 0))
+                zinfo.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(zinfo, content.encode("utf-8"))
+        os.replace(tmp_bundle, bundle_path)
+    finally:
+        if tmp_bundle.exists():
+            tmp_bundle.unlink()
 
     print(f"Successfully generated {bundle_path.name} with {len(rows)} snippets.")
 

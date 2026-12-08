@@ -116,11 +116,66 @@ class TestBuildBundle(unittest.TestCase):
         row = {
             "Name": "Abs",
             "Keyword": ";fmabs",
-            "Snippet": "Abs ( a ; b )",
+            "Snippet": "Abs ( a, b )",
             "Category": "Numeric",
         }
         errors = lint_row(1, row, seen)
         self.assertEqual(errors, [])
+
+    def test_builder_parses_a_correctly_quoted_comma(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "quoted.csv"
+            bundle_path = Path(tmpdir) / "quoted.alfredsnippets"
+            csv_path.write_text(
+                'Name,Keyword,Snippet,Category\nAbs,;fmabs,"Abs ( a, b )",Numeric\n',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(csv_path), "--bundle", str(bundle_path)],
+                capture_output=True, text=True, cwd=str(REPO_ROOT),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(bundle_path, "r") as zf:
+                name = zf.namelist()[0]
+                snippet = json.loads(zf.read(name).decode("utf-8"))["alfredsnippet"]["snippet"]
+            self.assertEqual(snippet, "Abs ( a, b )")
+
+    def test_build_is_reproducible_preserves_uids_and_check_is_read_only(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "source.csv"
+            first_bundle = Path(tmpdir) / "first.alfredsnippets"
+            second_bundle = Path(tmpdir) / "second.alfredsnippets"
+            source = 'Name,Keyword,Snippet,Category\nAbs,;fmabs,"Abs ( number )",Numeric\n'
+            csv_path.write_text(source, encoding="utf-8")
+            command = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(csv_path)]
+
+            first = subprocess.run(command + ["--bundle", str(first_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            second = subprocess.run(command + ["--bundle", str(second_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(first_bundle.read_bytes(), second_bundle.read_bytes())
+
+            def snippet_from(bundle_path):
+                with zipfile.ZipFile(bundle_path, "r") as zf:
+                    data = json.loads(zf.read(zf.namelist()[0]).decode("utf-8"))["alfredsnippet"]
+                    return data["snippet"], data["uid"]
+
+            original_snippet, original_uid = snippet_from(first_bundle)
+            self.assertEqual(original_snippet, "Abs ( number )")
+            csv_path.write_text(source.replace("Abs ( number )", "Abs ( number ; precision )"), encoding="utf-8")
+            rebuild = subprocess.run(command + ["--bundle", str(first_bundle)], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            self.assertEqual(rebuild.returncode, 0, rebuild.stderr)
+            updated_snippet, updated_uid = snippet_from(first_bundle)
+            self.assertEqual(updated_snippet, "Abs ( number ; precision )")
+            self.assertEqual(updated_uid, original_uid)
+
+            before_check = first_bundle.read_bytes()
+            csv_path.write_text(source.replace("Abs ( number )", "Abs ( changed after build )"), encoding="utf-8")
+            check = subprocess.run(command + ["--bundle", str(first_bundle), "--check"], capture_output=True, text=True, cwd=str(REPO_ROOT))
+            self.assertNotEqual(check.returncode, 0)
+            self.assertEqual(first_bundle.read_bytes(), before_check)
 
     def test_csv_strict_parsing_malformed_quote(self):
         import subprocess

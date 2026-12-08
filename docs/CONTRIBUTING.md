@@ -44,11 +44,11 @@ All snippet data is maintained in the CSV file `data/FileMaker_Functions_Alfred_
 The `.alfredsnippets` bundle is generated directly from the source CSV using `tools/build-bundle.py`:
 
 ```bash
-# Validate CSV and regenerate FileMaker_Functions.alfredsnippets:
-python tools/build-bundle.py
+# Validate CSV and regenerate FileMaker_Functions.alfredsnippets (Python 3.9+):
+python3 tools/build-bundle.py
 
 # Verify CSV and bundle parity (enforced in CI):
-python tools/build-bundle.py --check
+python3 tools/build-bundle.py --check
 ```
 
 Always stage and commit both `data/FileMaker_Functions_Alfred_Snippets.csv` and `FileMaker_Functions.alfredsnippets` together in your pull request so the CI parity check succeeds.
