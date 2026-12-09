@@ -288,7 +288,7 @@ class TestBuildBundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             test_csv = Path(tmpdir) / "multiline.csv"
             test_bundle = Path(tmpdir) / "out.alfredsnippets"
-            snippet_content = "Line1\nLine2\r\nLine3"
+            snippet_content = "Line1\r\nLine2\rLine3"
             test_csv.write_bytes(f'Name,Keyword,Snippet,Category\nTest,;fmtest,"{snippet_content}",General\n'.encode())
             cmd = [sys.executable, str(REPO_ROOT / "tools" / "build-bundle.py"), "--csv", str(test_csv), "--bundle", str(test_bundle)]
             result = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=str(REPO_ROOT))
